@@ -193,6 +193,45 @@ class InternalCitation:
 
 
 @dataclass
+class SessionFact:
+    """
+    One fact in the structured Session Facts appendix.
+
+    category  — "major_event" | "npc" | "location" | "dice_roll" |
+                "combat_outcome" | "spell_save_check" | "treasure_item" |
+                "injury_death" | "unresolved_hook" | "source_conflict" | "other"
+    fact      — one-line plain-English description
+    source    — which source(s) support this fact
+    confidence — "high" | "medium" | "low"
+    """
+    category: str
+    fact: str
+    source: str = ""
+    confidence: str = "medium"
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class DmReviewFlag:
+    """
+    An explicit flag for the DM to review.
+
+    kind          — "conflicting_sources" | "uncertain" | "needs_confirmation" |
+                    "missing_source" | "low_confidence"
+    description   — what the DM should check
+    affected_claim — the specific fact or passage this flag applies to
+    """
+    kind: str
+    description: str
+    affected_claim: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
 class RecapOutput:
     """
     Full output of the recap writing stage.
@@ -208,6 +247,8 @@ class RecapOutput:
     sources_used: List[str]         = field(default_factory=list)
     internal_citations: List[InternalCitation] = field(default_factory=list)
     carry_forward_path: Optional[str] = None   # path to exported carry-forward JSON
+    session_facts: List[SessionFact] = field(default_factory=list)
+    dm_review_flags: List[DmReviewFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -221,6 +262,8 @@ class RecapOutput:
             "sources_used":          self.sources_used,
             "internal_citations":    [c.to_dict() for c in self.internal_citations],
             "carry_forward_path":    self.carry_forward_path,
+            "session_facts":         [f.to_dict() for f in self.session_facts],
+            "dm_review_flags":       [f.to_dict() for f in self.dm_review_flags],
         }
 
     def to_json(self, indent: int = 2) -> str:
@@ -660,6 +703,9 @@ def _build_system_prompt(voice_sample: Optional[str] = None) -> str:
           "session_title": "Session N: <title>",
           "session_date": "YYYY-MM-DD or null",
           "recap_narrative": "<full prose recap>",
+          "mechanical_highlights": [
+            {{"type": "roll|damage|save|...", "actor": "...", "description": "...", "raw_value": "..."}}
+          ],
           "npcs_mentioned": ["NPC1", "NPC2"],
           "locations_visited": ["Location1"],
           "flags": [
@@ -667,6 +713,21 @@ def _build_system_prompt(voice_sample: Optional[str] = None) -> str:
               "kind": "ambiguous|contradictory|low_confidence|missing_source",
               "description": "...",
               "affected_text": "..."
+            }}
+          ],
+          "session_facts": [
+            {{
+              "category": "major_event|npc|location|dice_roll|combat_outcome|spell_save_check|treasure_item|injury_death|unresolved_hook|source_conflict",
+              "fact": "The party defeated the goblin chieftain.",
+              "source": "foundry_log",
+              "confidence": "high"
+            }}
+          ],
+          "dm_review_flags": [
+            {{
+              "kind": "conflicting_sources|uncertain|needs_confirmation|missing_source|low_confidence",
+              "description": "DM should verify whether X happened this session or came from prior notes.",
+              "affected_claim": "Zara's curse worsened"
             }}
           ],
           "internal_notes": "<optional writer notes for QA: list claims and which evidence supports them>"
@@ -1004,6 +1065,33 @@ def generate_recap(
     narrative = llm_result.get("recap_narrative", "")
 
     # ------------------------------------------------------------------
+    # 5b. Parse session facts and DM review flags from LLM output
+    # ------------------------------------------------------------------
+
+    session_facts: List[SessionFact] = []
+    for sf in llm_result.get("session_facts", []):
+        try:
+            session_facts.append(SessionFact(
+                category   = sf.get("category", "other"),
+                fact       = sf.get("fact", ""),
+                source     = sf.get("source", ""),
+                confidence = sf.get("confidence", "medium"),
+            ))
+        except Exception:    # pragma: no cover
+            pass
+
+    dm_review_flags_list: List[DmReviewFlag] = []
+    for df in llm_result.get("dm_review_flags", []):
+        try:
+            dm_review_flags_list.append(DmReviewFlag(
+                kind           = df.get("kind", "needs_confirmation"),
+                description    = df.get("description", ""),
+                affected_claim = df.get("affected_claim", ""),
+            ))
+        except Exception:    # pragma: no cover
+            pass
+
+    # ------------------------------------------------------------------
     # 6. Run guardrail checks on the generated narrative
     # ------------------------------------------------------------------
 
@@ -1024,4 +1112,6 @@ def generate_recap(
         sources_used           = sources_used,
         internal_citations     = citations,
         carry_forward_path     = carry_forward_path,
+        session_facts          = session_facts,
+        dm_review_flags        = dm_review_flags_list,
     )

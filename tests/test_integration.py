@@ -122,6 +122,33 @@ def _mock_llm_response(title: str = "Session 12: The Thornwood Ambush") -> dict:
         "npcs_mentioned":   ["Aldric", "Zara"],
         "locations_visited":["Thornwood road", "Westford"],
         "flags":            [],
+        "session_facts": [
+            {
+                "category": "major_event",
+                "fact": "The party fought goblins on the Thornwood road.",
+                "source": "dm_notes",
+                "confidence": "high"
+            },
+            {
+                "category": "npc",
+                "fact": "Captain Aldric is wounded after the skirmish at the bridge.",
+                "source": "dm_notes",
+                "confidence": "high"
+            },
+            {
+                "category": "injury_death",
+                "fact": "Zara almost died to the goblin shaman's lightning bolt.",
+                "source": "player_notes",
+                "confidence": "medium"
+            },
+        ],
+        "dm_review_flags": [
+            {
+                "kind": "conflicting_sources",
+                "description": "Aldric's condition differs between DM notes (wounded) and player notes (told to meet at mill).",
+                "affected_claim": "Captain Aldric status"
+            },
+        ],
         "internal_notes":   "Events from dm_notes + player_notes corroborated.",
     }
 
@@ -613,6 +640,39 @@ class TestGenerateRecapWithBridge(unittest.TestCase):
         data = json.loads(j)
         self.assertIn("recap_narrative", data)
         self.assertIn("sources_used", data)
+
+    def test_generate_recap_has_session_facts(self):
+        if not _BRIDGE_AVAILABLE:
+            self.skipTest("Bridge not available")
+        with patch("storyteller.recap_writer._call_llm", side_effect=self._mock_call):
+            output = generate_recap({"dm_notes": _DM_NOTES_TEXT})
+        self.assertIsInstance(output.session_facts, list)
+        self.assertGreater(len(output.session_facts), 0)
+        sf = output.session_facts[0]
+        self.assertTrue(hasattr(sf, 'category'))
+        self.assertTrue(hasattr(sf, 'fact'))
+
+    def test_generate_recap_has_dm_review_flags(self):
+        if not _BRIDGE_AVAILABLE:
+            self.skipTest("Bridge not available")
+        with patch("storyteller.recap_writer._call_llm", side_effect=self._mock_call):
+            output = generate_recap({"dm_notes": _DM_NOTES_TEXT})
+        self.assertIsInstance(output.dm_review_flags, list)
+        self.assertGreater(len(output.dm_review_flags), 0)
+        df = output.dm_review_flags[0]
+        self.assertTrue(hasattr(df, 'kind'))
+        self.assertTrue(hasattr(df, 'description'))
+
+    def test_session_facts_in_json_output(self):
+        if not _BRIDGE_AVAILABLE:
+            self.skipTest("Bridge not available")
+        with patch("storyteller.recap_writer._call_llm", side_effect=self._mock_call):
+            output = generate_recap({"dm_notes": _DM_NOTES_TEXT})
+        data = json.loads(output.to_json())
+        self.assertIn("session_facts", data)
+        self.assertIn("dm_review_flags", data)
+        self.assertIsInstance(data["session_facts"], list)
+        self.assertIsInstance(data["dm_review_flags"], list)
 
 
 class TestFoundryZoomRegressions(unittest.TestCase):

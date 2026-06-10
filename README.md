@@ -91,7 +91,7 @@ or without pytest:
     python -m unittest tests/test_integration.py -v
 
 No API key needed — all LLM calls are mocked.
-Expected: 55 tests pass.
+Expected: 58 tests pass.
 
 
 ## Project structure
