@@ -1,0 +1,1 @@
+"""Storyteller — text artifact bridge + recap pipeline for D&D campaign recaps."""
